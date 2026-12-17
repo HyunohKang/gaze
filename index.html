@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<meta name="theme-color" content="#0b0f17" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<title>Gaze 3D Arrow v2.1</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0f17; color: #e8eefc;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  #stage { position: fixed; inset: 0; background: #000; overflow: hidden; }
+  #video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .mirror { transform: scaleX(-1); }
+
+  #hud { position: absolute; left: 0; right: 0; top: 0; padding: calc(env(safe-area-inset-top) + 8px) 8px 0;
+    display: flex; gap: 6px; pointer-events: none; font-size: 11px; z-index: 5; }
+  .card { background: rgba(10,14,24,.62); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 6px 8px; line-height: 1.45;
+    min-width: 0; font-variant-numeric: tabular-nums; }
+  #hud .card { flex: 1 1 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #cardInfo { text-align: center; }
+  .cR { color: #ff6b6b; } .cL { color: #5aa9ff; }
+
+  #depthCard { position: absolute; left: 8px; bottom: calc(env(safe-area-inset-bottom) + 64px); padding: 6px;
+    pointer-events: none; z-index: 5; }
+  #topview { display: block; width: 140px; height: 150px; }
+  #vergeTxt { font-size: 11px; margin-top: 4px; line-height: 1.35; max-width: 140px; }
+
+  #toast { position: absolute; left: 50%; top: 40%; transform: translate(-50%,-50%); background: rgba(0,0,0,.75);
+    padding: 12px 18px; border-radius: 14px; font-size: 15px; opacity: 0; transition: opacity .25s;
+    pointer-events: none; text-align: center; z-index: 40; max-width: 86vw; }
+  #toast.show { opacity: 1; }
+
+  #bar { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 8px calc(env(safe-area-inset-bottom) + 10px);
+    display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; z-index: 6; }
+  button { font: inherit; font-size: 13px; color: #fff; background: rgba(30,40,64,.8);
+    border: 1px solid rgba(255,255,255,.18); border-radius: 999px; padding: 10px 13px; cursor: pointer; }
+  button:active { transform: scale(.97); }
+  button:disabled { opacity: .45; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #7fb2ff; outline-offset: 2px; }
+  button.primary { background: #2f6bff; border-color: #2f6bff; font-weight: 600; padding: 13px 26px; font-size: 16px; }
+
+  .panel { position: absolute; left: 8px; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 64px);
+    background: rgba(12,16,28,.94); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(255,255,255,.14); border-radius: 16px; padding: 12px 14px; display: none;
+    max-width: 520px; margin: 0 auto; z-index: 15; max-height: 62vh; overflow-y: auto; }
+  .panel.open { display: block; }
+  .panel h3 { margin: 4px 0 6px; font-size: 13px; opacity: .8; font-weight: 600; }
+  .row { display: grid; grid-template-columns: 104px 1fr 46px; align-items: center; gap: 8px; margin: 5px 0; font-size: 12.5px; }
+  .row output { text-align: right; font-variant-numeric: tabular-nums; }
+  .checks { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 13px; }
+  .checks label { display: flex; align-items: center; gap: 6px; }
+  .btns { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .hint { font-size: 11.5px; opacity: .7; line-height: 1.5; margin: 6px 0 0; }
+  input[type=range] { width: 100%; }
+
+  #calib { position: absolute; inset: 0; background: rgba(5,8,14,.94); display: none; z-index: 20; }
+  #calib.open { display: block; }
+  #calibDot { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%;
+    border: 3px solid #fff; transition: left .35s ease, top .35s ease; }
+  #calibDot i { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px;
+    border-radius: 50%; background: #ff4d4d; }
+  #calibDot.collect { animation: shrink 1s linear forwards; border-color: #4dff88; }
+  @keyframes shrink { from { transform: scale(1); } to { transform: scale(.4); } }
+  #calibMsg { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(40px); text-align: center;
+    font-size: 14px; opacity: .85; padding: 0 20px; pointer-events: none; }
+  #calibMsg.top { top: calc(env(safe-area-inset-top) + 24px); transform: none; font-size: 17px; }
+  #calibCancel { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 18px); }
+
+  #start { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; padding: 24px; text-align: center; z-index: 30;
+    background: radial-gradient(circle at 50% 30%, #1a2950 0%, #0b0f17 70%); }
+  #start h1 { margin: 0; font-size: 24px; }
+  #start p { margin: 0; opacity: .82; font-size: 14px; line-height: 1.6; max-width: 420px; }
+  #status { font-size: 13px; opacity: .85; min-height: 1.4em; max-width: 420px; line-height: 1.5; }
+  #ver { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 8px); font-size: 11px; opacity: .45; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <video id="video" playsinline webkit-playsinline muted autoplay></video>
+  <canvas id="overlay"></canvas>
+
+  <div id="hud">
+    <div class="card"><b class="cR">● 오른눈 R</b><div id="hudR">-</div></div>
+    <div class="card" id="cardInfo"><div id="fps">-- FPS</div><div id="face">-</div><div id="dist">-</div></div>
+    <div class="card"><b class="cL">● 왼눈 L</b><div id="hudL">-</div></div>
+  </div>
+
+  <div id="depthCard" class="card">
+    <canvas id="topview" aria-label="위에서 본 시선 및 수렴점"></canvas>
+    <div id="vergeTxt" aria-live="polite">-</div>
+  </div>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <div id="menu" class="panel">
+    <h3>시선 캘리브레이션</h3>
+    <div class="btns">
+      <button id="m5" type="button">5점 보정</button>
+      <button id="m9" type="button">9점 보정</button>
+      <button id="mReset" type="button">보정 초기화</button>
+      <button id="mClose" type="button">닫기</button>
+    </div>
+    <p class="hint">휴대폰을 세로로 들고 얼굴에서 30~40cm 거리에 고정하세요. 머리는 움직이지 말고 눈으로만 점을 따라가면 됩니다.<br>
+      보정 후 시간이 지나 어긋나면 <b>🎯 정면</b>으로 중심만 다시 맞출 수 있습니다.</p>
+    <p class="hint" id="calInfo">-</p>
+  </div>
+
+  <div id="sheet" class="panel">
+    <h3>표시 / 응답</h3>
+    <div class="row"><label for="sGainX">수평 감도 배율</label><input id="sGainX" type="range" min="0.5" max="2" step="0.05"><output id="sGainXv"></output></div>
+    <div class="row"><label for="sGainY">수직 감도 배율</label><input id="sGainY" type="range" min="0.5" max="2" step="0.05"><output id="sGainYv"></output></div>
+    <div class="row"><label for="sSmooth">평활화</label><input id="sSmooth" type="range" min="0" max="1" step="0.05"><output id="sSmoothv"></output></div>
+    <div class="row"><label for="sLen">화살표 길이</label><input id="sLen" type="range" min="1" max="8" step="0.5"><output id="sLenv"></output></div>
+    <h3>기기 기하 (추정값)</h3>
+    <div class="row"><label for="sFov">카메라 가로 화각°</label><input id="sFov" type="range" min="40" max="90" step="1"><output id="sFovv"></output></div>
+    <div class="row"><label for="sMmpp">화면 mm/px</label><input id="sMmpp" type="range" min="0.12" max="0.22" step="0.005"><output id="sMmppv"></output></div>
+    <div class="row"><label for="sCam">카메라 위 오프셋mm</label><input id="sCam" type="range" min="-10" max="15" step="0.5"><output id="sCamv"></output></div>
+    <div class="checks">
+      <label><input id="cMesh" type="checkbox"> 눈 랜드마크</label>
+      <label><input id="cHead" type="checkbox"> 머리 방향</label>
+      <label><input id="cPor" type="checkbox"> 화면 응시점</label>
+      <label><input id="cTop" type="checkbox"> 깊이(탑뷰)</label>
+    </div>
+    <div class="btns">
+      <button id="btnDefaults" type="button">설정 기본값</button>
+      <button id="btnClose" type="button">닫기</button>
+    </div>
+    <p class="hint">화각·mm/px·카메라 오프셋은 기기마다 다릅니다. 실제 값에 가까울수록 거리·응시점·깊이 추정이 정확해집니다.</p>
+  </div>
+
+  <div id="bar">
+    <button id="btnCalib" type="button">🎯 정면</button>
+    <button id="btnMenu" type="button">📐 5/9점</button>
+    <button id="btnFlip" type="button">🔄 카메라</button>
+    <button id="btnSet" type="button">⚙️ 설정</button>
+  </div>
+
+  <div id="calib">
+    <div id="calibDot"><i></i></div>
+    <div id="calibMsg"></div>
+    <button id="calibCancel" type="button">취소</button>
+  </div>
+
+  <div id="start">
+    <h1>👁️ Gaze 3D Arrow</h1>
+    <p>스마트폰 카메라로 양쪽 눈의 3D 시선 벡터를 추정하고, 화살표·화면 응시점·수렴 깊이로 표시합니다.<br>
+       휴대폰을 <b>세로</b>로 들고 시작한 뒤 <b>📐 5/9점</b> 보정을 권장합니다.</p>
+    <button id="btnStart" class="primary" type="button">시작하기</button>
+    <div id="status"></div>
+    <div id="ver">v2.1</div>
+  </div>
+</div>
+
+<script type="module">
+import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+const WASM  = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+const MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+
+/* 좌표계(영상·카메라 공통): x → 영상 오른쪽, y → 아래, z → 카메라에서 멀어짐 */
+const $ = (id) => document.getElementById(id);
+const stage = $("stage"), video = $("video"), canvas = $("overlay"), ctx = canvas.getContext("2d");
+const tv = $("topview"), tctx = tv.getContext("2d");
+
+const IRIS_MM = 11.7;
+const BLINK = 0.14;
+const SETTLE = 0.8, COLLECT = 1.0;
+const STORE_KEY = "gaze3d.v2";
+
+const DEF_SETTINGS = { gainX: 1, gainY: 1, smooth: 0.5, len: 4, fov: 60, mmpp: 0.17, camOff: 4,
+                       mesh: true, head: false, por: true, top: true };
+const settings = { ...DEF_SETTINGS };
+const defaultModel = () => ({
+  type: "기본",
+  R: { a: [0, 1.8, 0], b: [0, 0, 2.6] },
+  L: { a: [0, 1.8, 0], b: [0, 0, 2.6] },
+  err: null,
+});
+let model = defaultModel();
+
+let landmarker = null, fileset = null, delegate = "GPU", errCount = 0, reiniting = false;
+let stream = null, facing = "user", running = false, loopToken = 0;
+let lastTs = 0, lastVideoTime = -1, lastFaceT = -1;
+let fpsT = performance.now(), fpsN = 0;
+let cal = null;
+const trail = [];
+const useRVFC = "requestVideoFrameCallback" in HTMLVideoElement.prototype;
+const view = { cw: 1, ch: 1, dpr: 1, s: 1, ox: 0, oy: 0, mirror: true };
+
+const EYES = {
+  R: { outer: 33,  inner: 133, top: 159, bottom: 145, iris: 468, ring: [469,470,471,472], rgb: [255, 80, 80] },
+  L: { outer: 263, inner: 362, top: 386, bottom: 374, iris: 473, ring: [474,475,476,477], rgb: [70, 160, 255] },
+};
+
+/* ---------- vector utils ---------- */
+const sub = (a,b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
+const add = (a,b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]];
+const mul = (a,s) => [a[0]*s, a[1]*s, a[2]*s];
+const dot = (a,b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+const cross = (a,b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const vlen = (a) => Math.hypot(a[0], a[1], a[2]);
+const norm = (a) => { const l = vlen(a) || 1; return [a[0]/l, a[1]/l, a[2]/l]; };
+const mid = (a,b) => mul(add(a,b), 0.5);
+const clamp = (x,a,b) => Math.min(b, Math.max(a, x));
+const deg = (r) => r * 180 / Math.PI;
+const d2 = (a,b) => Math.hypot(a[0]-b[0], a[1]-b[1]);
+const median = (arr) => { const s = [...arr].sort((x,y) => x-y), n = s.length; return n ? (n % 2 ? s[(n-1)/2] : (s[n/2-1] + s[n/2]) / 2) : 0; };
+
+/* ---------- One Euro filter ---------- */
+class OneEuro {
+  constructor(minCut = 1, beta = 0.6, dCut = 1) { this.minCut = minCut; this.beta = beta; this.dCut = dCut; this.reset(); }
+  reset() { this.x = null; this.dx = 0; this.t = 0; }
+  alpha(cut, dt) { const tau = 1 / (2 * Math.PI * cut); return 1 / (1 + tau / dt); }
+  filter(x, t) {
+    if (this.x === null || !Number.isFinite(this.x)) { this.x = x; this.t = t; this.dx = 0; return x; }
+    const dt = clamp(t - this.t, 1e-3, 0.5); this.t = t;
+    this.dx += this.alpha(this.dCut, dt) * ((x - this.x) / dt - this.dx);
+    this.x += this.alpha(this.minCut + this.beta * Math.abs(this.dx), dt) * (x - this.x);
+    return this.x;
+  }
+}
+const filt = {
+  R: { h: new OneEuro(), v: new OneEuro() },
+  L: { h: new OneEuro(), v: new OneEuro() },
+  head: [new OneEuro(), new OneEuro(), new OneEuro()],
+  Z: new OneEuro(0.6, 0.002),
+  verg: new OneEuro(0.3, 0.3),
+};
+function applySmooth() {
+  const mc = 4 * Math.pow(0.3 / 4, settings.smooth);
+  for (const k of ["R", "L"]) { filt[k].h.minCut = mc; filt[k].v.minCut = mc; }
+  for (const f of filt.head) f.minCut = mc;
+}
+function resetFilters() {
+  for (const k of ["R", "L"]) { filt[k].h.reset(); filt[k].v.reset(); }
+  for (const f of filt.head) f.reset();
+  filt.Z.reset(); filt.verg.reset(); trail.length = 0;
+}
+
+/* ---------- 저장 / 불러오기 ---------- */
+function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify({ settings, model })); } catch {} }
+function load() {
+  try {
+    const o = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
+    if (o?.settings) for (const k of Object.keys(DEF_SETTINGS))
+      if (typeof o.settings[k] === typeof DEF_SETTINGS[k]) settings[k] = o.settings[k];
+    const ok = (m) => m && ["a","b"].every((q) => Array.isArray(m[q]) && m[q].length === 3 && m[q].every(Number.isFinite));
+    if (ok(o?.model?.R) && ok(o?.model?.L)) model = o.model;
+  } catch {}
+}
+
+/* ---------- 화면 매핑 (object-fit: cover + 전면 좌우 반전) ---------- */
+function layout() {
+  const cw = stage.clientWidth || 1, ch = stage.clientHeight || 1;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = Math.round(cw * dpr), H = Math.round(ch * dpr);
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const vw = video.videoWidth || 1, vh = video.videoHeight || 1;
+  const s = Math.max(cw / vw, ch / vh);
+  Object.assign(view, { cw, ch, dpr, s, ox: (cw - vw * s) / 2, oy: (ch - vh * s) / 2, mirror: facing === "user" });
+}
+const toScr = (p) => { let x = view.ox + p[0] * view.s; if (view.mirror) x = view.cw - x; return [x, view.oy + p[1] * view.s, p[2] * view.s]; };
+const dirScr = (d) => [view.mirror ? -d[0] : d[0], d[1], d[2]];
+const isPortrait = () => view.ch >= view.cw;
+
+/* ---------- head frame ---------- */
+function headFrame(P) {
+  const X = norm(sub(P(263), P(33)));
+  let Yd = sub(P(152), P(10));
+  Yd = norm(sub(Yd, mul(X, dot(Yd, X))));
+  let F = cross(Yd, X);
+  if (F[2] > 0) F = mul(F, -1);
+  return { X, Yd, F };
+}
+const dirFromAngles = (H, th, tv) =>
+  norm(add(add(mul(H.X, Math.sin(th) * Math.cos(tv)), mul(H.Yd, Math.sin(tv))), mul(H.F, Math.cos(th) * Math.cos(tv))));
+const anglesFromDir = (H, d) => [Math.atan2(dot(d, H.X), dot(d, H.F)), Math.asin(clamp(dot(d, H.Yd), -1, 1))];
+
+/* ---------- eye feature ---------- */
+function eyeFeat(P, e, H) {
+  const o = P(e.outer), i = P(e.inner), c = mid(o, i);
+  const w = vlen(sub(o, i)) || 1, half = w / 2;
+  const ir = P(e.iris), d = sub(ir, c);
+  const r = e.ring.map(P);
+  return {
+    h: dot(d, H.X) / half,
+    v: dot(d, H.Yd) / half,
+    open: vlen(sub(P(e.top), P(e.bottom))) / w,
+    w, iris: ir, ring: r,
+    dia: Math.max(d2(r[0], r[2]), d2(r[1], r[3])),
+    pts: [o, i, P(e.top), P(e.bottom)],
+  };
+}
+
+/* ---------- 3D arrow renderer ---------- */
+const LIGHT = norm([-0.35, -0.6, -1]);
+const HALF = norm(add(LIGHT, [0, 0, -1]));
+function drawArrow3D(O, d, L, r, rgb, alpha = 1) {
+  const f = Math.max(view.cw, view.ch) * 1.1;
+  const proj = (p) => { const dz = Math.max(p[2] - O[2], -0.75 * f); const s = f / (f + dz); return [O[0] + (p[0]-O[0]) * s, O[1] + (p[1]-O[1]) * s]; };
+  const ref = Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  const u = norm(cross(d, ref)), w = cross(d, u);
+  const N = 14, Ls = L * 0.7, rh = r * 2.6;
+  const B = add(O, mul(d, Ls)), T = add(O, mul(d, L)), back = mul(d, -1);
+  const radial = (a) => add(mul(u, Math.cos(a)), mul(w, Math.sin(a)));
+  const ring = (c, rad, a) => add(c, mul(radial(a), rad));
+  const coneN = (a) => norm(add(mul(radial(a), L - Ls), mul(d, rh)));
+  const tris = [];
+  for (let i = 0; i < N; i++) {
+    const a0 = i / N * Math.PI * 2, a1 = (i + 1) / N * Math.PI * 2, am = (a0 + a1) / 2;
+    const p00 = ring(O, r, a0), p01 = ring(O, r, a1), p10 = ring(B, r, a0), p11 = ring(B, r, a1), ns = radial(am);
+    tris.push([p00, p10, p11, ns], [p00, p11, p01, ns], [O, p01, p00, back]);
+    const c0 = ring(B, rh, a0), c1 = ring(B, rh, a1);
+    tris.push([B, c1, c0, back], [c0, c1, T, coneN(am)]);
+  }
+  const items = [];
+  for (const t of tris) {
+    const n = t[3];
+    if (n[2] > 0.2) continue;
+    items.push({ z: (t[0][2] + t[1][2] + t[2][2]) / 3, p: [proj(t[0]), proj(t[1]), proj(t[2])], n });
+  }
+  items.sort((a, b) => b.z - a.z);
+  ctx.save(); ctx.globalAlpha = alpha; ctx.lineJoin = "round"; ctx.lineWidth = 0.8;
+  for (const it of items) {
+    const diff = Math.max(0, dot(it.n, LIGHT)), spec = Math.pow(Math.max(0, dot(it.n, HALF)), 24);
+    const k = 0.28 + 0.8 * diff;
+    const c = rgb.map((v) => Math.min(255, Math.round(v * k + 255 * spec * 0.6)));
+    ctx.fillStyle = ctx.strokeStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+    ctx.beginPath(); ctx.moveTo(it.p[0][0], it.p[0][1]); ctx.lineTo(it.p[1][0], it.p[1][1]); ctx.lineTo(it.p[2][0], it.p[2][1]);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/* ---------- 눈 랜드마크 ---------- */
+function drawEye(e, rgb) {
+  const c = rgb.join(","), ir = toScr(e.iris);
+  const rad = e.ring.reduce((s, p) => s + d2(toScr(p), ir), 0) / 4;
+  ctx.save();
+  ctx.lineWidth = Math.max(1.5, rad * 0.12);
+  ctx.strokeStyle = `rgba(${c},${e.closed ? 0.35 : 0.95})`;
+  ctx.beginPath(); ctx.arc(ir[0], ir[1], rad, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = "rgba(255,255,255,0.9)";
+  for (const p of e.pts) { const q = toScr(p); ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(1.5, rad * 0.12), 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+}
+
+/* ---------- 화면 기하 (전면 카메라, 세로) ---------- */
+function screenHit(E, d) {
+  if (d[2] > -0.05) return null;
+  const t = -E[2] / d[2];
+  const X = E[0] + t * d[0], Y = E[1] + t * d[1];
+  return [view.cw / 2 - X / settings.mmpp, (Y - settings.camOff) / settings.mmpp];
+}
+const screenToMm = (p) => [-(p[0] - view.cw / 2) * settings.mmpp, p[1] * settings.mmpp + settings.camOff, 0];
+
+/* ---------- 두 시선 광선의 최근접점 ---------- */
+function vergence(E1, d1, E2, d2v) {
+  const w0 = sub(E1, E2), b = dot(d1, d2v), d = dot(d1, w0), e = dot(d2v, w0), den = 1 - b * b;
+  const ang = Math.acos(clamp(b, -1, 1));
+  if (den < 1e-7) return { valid: false, ang };
+  const t = (b * e - d) / den, s = (e - b * d) / den;
+  if (t <= 0 || s <= 0) return { valid: false, ang };
+  const P1 = add(E1, mul(d1, t)), P2 = add(E2, mul(d2v, s));
+  return { valid: true, ang, P1, P2, M: mid(P1, P2), gap: vlen(sub(P1, P2)) };
+}
+
+/* ---------- 탑뷰 ---------- */
+function drawTop(m, vg, depth) {
+  const W = tv.clientWidth, Hh = tv.clientHeight, dpr = view.dpr;
+  if (!W || !Hh) return;
+  if (tv.width !== Math.round(W * dpr) || tv.height !== Math.round(Hh * dpr)) { tv.width = Math.round(W * dpr); tv.height = Math.round(Hh * dpr); }
+  tctx.setTransform(dpr, 0, 0, dpr, 0, 0); tctx.clearRect(0, 0, W, Hh);
+  const Em = mid(m.R.E, m.L.E), Zc = Math.max(120, Em[2]);
+  const zmin = -0.6 * Zc, zmax = 1.12 * Zc, sc = (Hh - 14) / (zmax - zmin), sg = view.mirror ? -1 : 1;
+  const map = (p) => [W / 2 + sg * (p[0] - Em[0]) * sc, 7 + (p[2] - zmin) * sc];
+  tctx.lineWidth = 1; tctx.strokeStyle = "rgba(255,255,255,.08)"; tctx.fillStyle = "rgba(255,255,255,.4)"; tctx.font = "9px system-ui";
+  for (let z = Math.ceil(zmin / 100) * 100; z <= zmax; z += 100) {
+    const y = 7 + (z - zmin) * sc; tctx.beginPath(); tctx.moveTo(0, y); tctx.lineTo(W, y); tctx.stroke();
+    if (z !== 0) tctx.fillText(`${z / 10}cm`, 2, y - 2);
+  }
+  const a = map([-35, 0, 0]), b = map([35, 0, 0]), cam = map([0, 0, 0]);
+  tctx.strokeStyle = "rgba(255,255,255,.75)"; tctx.lineWidth = 3;
+  tctx.beginPath(); tctx.moveTo(a[0], a[1]); tctx.lineTo(b[0], b[1]); tctx.stroke();
+  tctx.fillStyle = "#ffd34d"; tctx.beginPath(); tctx.arc(cam[0], cam[1], 2.5, 0, Math.PI * 2); tctx.fill();
+  tctx.fillStyle = "rgba(255,255,255,.6)"; tctx.fillText("화면", Math.max(a[0], b[0]) + 3, b[1] + 3);
+  for (const k of ["R", "L"]) {
+    const e = m[k], c = EYES[k].rgb.join(",");
+    let end;
+    if (vg?.valid) end = k === "R" ? vg.P1 : vg.P2;
+    else { const t = e.dir[2] < -1e-3 ? (zmin - e.E[2]) / e.dir[2] : 2 * Zc; end = add(e.E, mul(e.dir, Math.min(t, 3 * Zc))); }
+    const p0 = map(e.E), p1 = map(end);
+    tctx.strokeStyle = `rgba(${c},${e.closed ? .3 : .95})`; tctx.lineWidth = 1.5;
+    tctx.beginPath(); tctx.moveTo(p0[0], p0[1]); tctx.lineTo(p1[0], p1[1]); tctx.stroke();
+    tctx.fillStyle = `rgb(${c})`; tctx.beginPath(); tctx.arc(p0[0], p0[1], 3, 0, Math.PI * 2); tctx.fill();
+  }
+  if (vg?.valid && depth) {
+    const p = map(vg.M), y = clamp(p[1], 4, Hh - 4), x = clamp(p[0], 4, W - 4);
+    tctx.fillStyle = "#fff"; tctx.beginPath(); tctx.arc(x, y, 4, 0, Math.PI * 2); tctx.fill();
+    tctx.strokeStyle = "rgba(255,255,255,.5)"; tctx.beginPath(); tctx.arc(x, y, 7, 0, Math.PI * 2); tctx.stroke();
+  }
+}
+
+/* ---------- 화면 응시점 ---------- */
+function drawPoR(hits, t) {
+  const valid = hits.filter(Boolean);
+  for (const h of valid) {
+    ctx.fillStyle = `rgba(${h.rgb.join(",")},.75)`;
+    ctx.beginPath(); ctx.arc(clamp(h.p[0], 4, view.cw - 4), clamp(h.p[1], 4, view.ch - 4), 5, 0, Math.PI * 2); ctx.fill();
+  }
+  if (!valid.length) return;
+  const x = valid.reduce((s, h) => s + h.p[0], 0) / valid.length, y = valid.reduce((s, h) => s + h.p[1], 0) / valid.length;
+  const out = x < 0 || y < 0 || x > view.cw || y > view.ch;
+  const cx = clamp(x, 12, view.cw - 12), cy = clamp(y, 12, view.ch - 12);
+  trail.push({ x: cx, y: cy, t });
+  while (trail.length && t - trail[0].t > 0.6) trail.shift();
+  ctx.save();
+  for (let i = 1; i < trail.length; i++) {
+    ctx.strokeStyle = `rgba(255,255,255,${0.5 * i / trail.length})`; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(trail[i-1].x, trail[i-1].y); ctx.lineTo(trail[i].x, trail[i].y); ctx.stroke();
+  }
+  ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255,255,255,.95)";
+  if (out) ctx.setLineDash([5, 4]);
+  ctx.beginPath(); ctx.arc(cx, cy, 14, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]); ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(cx, cy, 3, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+/* ---------- HUD ---------- */
+const fmt = (x) => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(0).padStart(2, " ") + "°";
+function hudText(e) {
+  if (!e) return "-";
+  if (e.closed) return "눈 감음";
+  const d = dirScr(e.dir), toward = Math.max(1e-3, -d[2]);
+  const yaw = Math.atan2(d[0], toward), pitch = Math.atan2(-d[1], toward);
+  return `수평 ${fmt(deg(yaw))} ${yaw > 0.03 ? "→" : yaw < -0.03 ? "←" : "·"}<br>수직 ${fmt(deg(pitch))} ${pitch > 0.03 ? "↑" : pitch < -0.03 ? "↓" : "·"}`;
+}
+let toastTimer = null;
+function toast(msg, ms = 1500) {
+  const t = $("toast"); t.innerHTML = msg; t.classList.add("show");
+  clearTimeout(toastTimer); if (ms > 0) toastTimer = setTimeout(() => t.classList.remove("show"), ms);
+}
+function calLabel() {
+  const e = model.err ? ` (오차 R ${model.err.R ?? "-"}° / L ${model.err.L ?? "-"}°)` : "";
+  return `보정: ${model.type}${e}`;
+}
+function noFace(msg) {
+  $("hudR").textContent = "-"; $("hudL").textContent = "-"; $("face").textContent = msg; $("dist").textContent = "-";
+  $("vergeTxt").textContent = "-";
+  if (cal) $("calibMsg").textContent = "얼굴이 보이지 않습니다. 카메라 정면에 얼굴을 맞춰주세요.";
+}
+
+/* ===================== 메인 렌더 ===================== */
+function render(res, t) {
+  layout();
+  ctx.clearRect(0, 0, view.cw, view.ch);
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) return;
+  const lm = res?.faceLandmarks?.[0];
+  if (!lm || lm.length < 478) {
+    noFace(lm ? "홍채 랜드마크 없음" : "얼굴 미검출");
+    if (lastFaceT > 0 && t - lastFaceT > 0.5) { resetFilters(); lastFaceT = -1; }
+    if (settings.top) tctx.clearRect(0, 0, tv.width, tv.height);
+    return;
+  }
+  lastFaceT = t;
+  $("face").textContent = model.type === "기본" ? "얼굴 검출 · 미보정" : "얼굴 검출";
+
+  const P = (i) => [lm[i].x * vw, lm[i].y * vh, lm[i].z * vw];
+  const H = headFrame(P);
+
+  const f = (vw / 2) / Math.tan(settings.fov * Math.PI / 360), cx = vw / 2, cy = vh / 2;
+  const m = { R: eyeFeat(P, EYES.R, H), L: eyeFeat(P, EYES.L, H) };
+  const dia = Math.max(1, (m.R.dia + m.L.dia) / 2);
+  const Z = filt.Z.filter(f * IRIS_MM / dia, t);
+  const k = Z / f, zMean = (m.R.iris[2] + m.L.iris[2]) / 2;
+  $("dist").textContent = `거리 ≈ ${(Z / 10).toFixed(0)} cm`;
+
+  for (const key of ["R", "L"]) {
+    const e = m[key], M = model[key], fl = filt[key];
+    e.E = [(e.iris[0] - cx) * k, (e.iris[1] - cy) * k, Z + (e.iris[2] - zMean) * k];
+    e.closed = e.open < BLINK;
+    const th = clamp(settings.gainX * (M.a[0] + M.a[1] * e.h + M.a[2] * e.v), -1.1, 1.1);
+    const tvv = clamp(settings.gainY * (M.b[0] + M.b[1] * e.h + M.b[2] * e.v), -1.0, 1.0);
+    if (!e.closed || fl.h.x === null) { e.th = fl.h.filter(th, t); e.tv = fl.v.filter(tvv, t); }
+    else { e.th = fl.h.x; e.tv = fl.v.x; }
+    e.dir = dirFromAngles(H, e.th, e.tv);
+  }
+
+  if (cal) { calStep(t, m, H); return; }
+
+  if (settings.mesh) for (const key of ["R", "L"]) drawEye(m[key], EYES[key].rgb);
+
+  if (settings.head) {
+    const hd = norm(H.F.map((v, i) => filt.head[i].filter(v, t)));
+    const eyeW = (m.R.w + m.L.w) / 2 * view.s;
+    drawArrow3D(toScr(P(168)), dirScr(hd), eyeW * settings.len * 0.8, eyeW * 0.06, [190, 190, 200], 0.85);
+  }
+
+  const order = ["R", "L"].sort((x, y) => m[y].iris[2] - m[x].iris[2]);
+  for (const key of order) {
+    const e = m[key], Lp = e.w * view.s * settings.len;
+    drawArrow3D(toScr(e.iris), dirScr(e.dir), Lp, e.w * view.s * 0.065, EYES[key].rgb, e.closed ? 0.25 : 1);
+  }
+
+  if (settings.por && facing === "user" && isPortrait()) {
+    drawPoR(["R", "L"].map((key) => {
+      const e = m[key]; if (e.closed) return null;
+      const p = screenHit(e.E, e.dir); return p ? { p, rgb: EYES[key].rgb } : null;
+    }), t);
+  }
+
+  let vg = null, depth = null;
+  if (!m.R.closed && !m.L.closed) {
+    vg = vergence(m.R.E, m.R.dir, m.L.E, m.L.dir);
+    if (vg.valid) {
+      const raw = clamp(vlen(sub(vg.M, mid(m.R.E, m.L.E))), 50, 5000);
+      depth = Math.exp(filt.verg.filter(Math.log(raw), t));
+    }
+  }
+  if (settings.top) {
+    drawTop(m, vg, depth);
+    $("vergeTxt").innerHTML = !vg ? "눈 감음 → 수렴 계산 생략"
+      : vg.valid ? `수렴각 ${deg(vg.ang).toFixed(1)}°<br>응시 거리 ≈ <b>${(depth / 10).toFixed(0)} cm</b> <span style="opacity:.6">(추정)</span>`
+      : `수렴각 ${deg(vg.ang).toFixed(1)}°<br>시선 평행/발산 (원거리)`;
+  }
+
+  $("hudR").innerHTML = hudText(m.R);
+  $("hudL").innerHTML = hudText(m.L);
+}
+
+/* ===================== 캘리브레이션 ===================== */
+function calPoints(n) {
+  const xs = [0.1, 0.5, 0.9], ys = [0.12, 0.5, 0.88];
+  const rel = n === 9 ? [[.5,.5], ...ys.flatMap((y) => xs.map((x) => [x, y])).filter(([x, y]) => !(x === .5 && y === .5))]
+                      : [[.5,.5], [.1,.12], [.9,.12], [.1,.88], [.9,.88]];
+  return rel.map(([x, y]) => [x * view.cw, y * view.ch]);
+}
+function startCalib(kind) {
+  if (!running) return;
+  if (facing !== "user") { toast("전면 카메라에서만 보정할 수 있습니다"); return; }
+  if (kind !== "1pt" && !isPortrait()) { toast("휴대폰을 세로로 들고 보정하세요"); return; }
+  $("menu").classList.remove("open"); $("sheet").classList.remove("open");
+  layout();
+  const now = performance.now() / 1000;
+  cal = { kind, pts: kind === "1pt" ? [null] : calPoints(kind === "9pt" ? 9 : 5), idx: 0, phase: "settle",
+          t0: now, lastSeen: now, buf: { R: [], L: [] }, rows: { R: [], L: [] } };
+  $("calib").classList.add("open");
+  const dot = $("calibDot"), msg = $("calibMsg");
+  if (kind === "1pt") { dot.style.display = "none"; msg.className = "top"; msg.innerHTML = "⬆️ 카메라 렌즈를 바라보세요"; }
+  else { dot.style.display = ""; msg.className = ""; moveDot(); }
+}
+function setCalMsg() {
+  const c = cal, msg = $("calibMsg");
+  if (c.kind === "1pt") { msg.innerHTML = "⬆️ 카메라 렌즈를 바라보세요"; return; }
+  const p = c.pts[c.idx];
+  msg.style.top = p[1] > view.ch * 0.6 ? "30%" : "";
+  msg.textContent = `점 ${c.idx + 1} / ${c.pts.length} — 머리는 고정, 눈으로만 점을 보세요`;
+}
+function moveDot() {
+  const dot = $("calibDot"), p = cal.pts[cal.idx];
+  dot.classList.remove("collect");
+  dot.style.left = `${p[0]}px`; dot.style.top = `${p[1]}px`;
+  setCalMsg();
+}
+function animDot() { const dot = $("calibDot"); dot.classList.remove("collect"); void dot.offsetWidth; dot.classList.add("collect"); }
+function cancelCalib(msg) { cal = null; $("calib").classList.remove("open"); if (msg) toast(msg); }
+
+function calStep(now, m, H) {
+  const c = cal;
+  if (now - c.lastSeen > 0.3) { c.phase = "settle"; c.t0 = now; c.buf = { R: [], L: [] }; if (c.kind !== "1pt") moveDot(); }
+  c.lastSeen = now;
+  setCalMsg();
+  const el = now - c.t0;
+  if (c.phase === "settle") { if (el >= SETTLE) { c.phase = "collect"; c.t0 = now; if (c.kind !== "1pt") animDot(); } return; }
+  const T = c.kind === "1pt" ? [0, 0, 0] : screenToMm(c.pts[c.idx]);
+  for (const k of ["R", "L"]) {
+    const e = m[k]; if (e.closed) continue;
+    const [th, tv] = anglesFromDir(H, norm(sub(T, e.E)));
+    c.buf[k].push({ h: e.h, v: e.v, th, tv });
+  }
+  if (el < COLLECT) return;
+  for (const k of ["R", "L"]) {
+    const b = c.buf[k];
+    if (b.length >= 5) c.rows[k].push({ h: median(b.map((s) => s.h)), v: median(b.map((s) => s.v)),
+                                        th: median(b.map((s) => s.th)), tv: median(b.map((s) => s.tv)) });
+  }
+  c.buf = { R: [], L: [] }; c.idx++;
+  if (c.idx >= c.pts.length) finishCalib();
+  else { c.phase = "settle"; c.t0 = now; moveDot(); }
+}
+
+function solve3(A, b) {
+  const M = A.map((r, i) => [...r, b[i]]);
+  for (let c = 0; c < 3; c++) {
+    let p = c; for (let r = c + 1; r < 3; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    if (Math.abs(M[p][c]) < 1e-12) return null;
+    [M[c], M[p]] = [M[p], M[c]];
+    for (let r = 0; r < 3; r++) if (r !== c) { const q = M[r][c] / M[c][c]; for (let j = c; j < 4; j++) M[r][j] -= q * M[c][j]; }
+  }
+  return [M[0][3] / M[0][0], M[1][3] / M[1][1], M[2][3] / M[2][2]];
+}
+function fitLin(rows, key) {
+  const A = [[0,0,0],[0,0,0],[0,0,0]], b = [0,0,0];
+  for (const r of rows) { const x = [1, r.h, r.v]; for (let i = 0; i < 3; i++) { b[i] += x[i] * r[key]; for (let j = 0; j < 3; j++) A[i][j] += x[i] * x[j]; } }
+  const lam = 1e-4 * rows.length; A[1][1] += lam; A[2][2] += lam;
+  return solve3(A, b);
+}
+
+function finishCalib() {
+  const c = cal; cancelCalib();
+  if (c.kind === "1pt") {
+    let n = 0;
+    for (const k of ["R", "L"]) {
+      const r = c.rows[k][0]; if (!r) continue;
+      const M = model[k];
+      M.a[0] = r.th - M.a[1] * r.h - M.a[2] * r.v;
+      M.b[0] = r.tv - M.b[1] * r.h - M.b[2] * r.v;
+      n++;
+    }
+    if (!n) { toast("⚠️ 보정 실패 (눈이 감겼거나 얼굴 미검출)"); return; }
+    if (!model.type.includes("정면")) model.type = model.type === "기본" ? "정면 1점" : `${model.type}+정면`;
+    resetFilters(); save(); updateCalInfo(); toast("✅ 정면 보정 완료"); return;
+  }
+  const need = c.kind === "9pt" ? 6 : 4, errs = {}, msgs = [];
+  for (const k of ["R", "L"]) {
+    const rows = c.rows[k];
+    if (rows.length < need) { msgs.push(`${k}: 유효 점 부족(${rows.length})`); continue; }
+    const a = fitLin(rows, "th"), b = fitLin(rows, "tv");
+    const sane = a && b && a[1] > 0.3 && a[1] < 8 && b[2] > 0.3 && b[2] < 10 && Math.abs(a[2]) < 4 && Math.abs(b[1]) < 4;
+    if (!sane) { msgs.push(`${k}: 적합 실패`); continue; }
+    model[k] = { a, b };
+    const se = rows.reduce((s, r) => s + (a[0] + a[1]*r.h + a[2]*r.v - r.th) ** 2 + (b[0] + b[1]*r.h + b[2]*r.v - r.tv) ** 2, 0);
+    errs[k] = deg(Math.sqrt(se / rows.length)).toFixed(1);
+  }
+  if (!Object.keys(errs).length) { toast(`⚠️ 보정 실패<br>${msgs.join("<br>")}`, 3000); return; }
+  model.type = c.kind === "9pt" ? "9점" : "5점";
+  model.err = { R: errs.R ?? null, L: errs.L ?? null };
+  settings.gainX = 1; settings.gainY = 1; syncControls();
+  resetFilters(); save(); updateCalInfo();
+  toast(`✅ ${model.type} 보정 완료<br>잔차 R ${errs.R ?? "-"}° / L ${errs.L ?? "-"}°${msgs.length ? "<br>" + msgs.join("<br>") : ""}`, 3000);
+}
+function updateCalInfo() { $("calInfo").textContent = calLabel(); }
+
+/* ===================== 루프 / 초기화 ===================== */
+const schedule = (fn) => (useRVFC ? video.requestVideoFrameCallback(fn) : requestAnimationFrame(fn));
+function startLoop() {
+  running = true;
+  const tok = ++loopToken;
+  const step = () => { if (!running || tok !== loopToken) return; process(); schedule(step); };
+  schedule(step);
+}
+function stopLoop() { running = false; loopToken++; }
+
+function process() {
+  if (!landmarker || reiniting || video.readyState < 2) return;
+  if (!useRVFC) { if (video.currentTime === lastVideoTime) return; lastVideoTime = video.currentTime; }
+  const ts = Math.max(lastTs + 1, performance.now()); lastTs = ts;
+  let res;
+  try { res = landmarker.detectForVideo(video, ts); errCount = 0; }
+  catch (err) {
+    console.error(err);
+    if (delegate === "GPU" && ++errCount > 3) switchToCPU();
+    return;
+  }
+  render(res, ts / 1000);
+  fpsN++;
+  const now = performance.now();
+  if (now - fpsT >= 1000) { $("fps").textContent = `${Math.round(fpsN * 1000 / (now - fpsT))} FPS · ${delegate}`; fpsN = 0; fpsT = now; }
+}
+
+async function createLandmarker(dlg) {
+  landmarker = await FaceLandmarker.createFromOptions(fileset, {
+    baseOptions: { modelAssetPath: MODEL, delegate: dlg },
+    runningMode: "VIDEO", numFaces: 1,
+    minFaceDetectionConfidence: 0.5, minFacePresenceConfidence: 0.5, minTrackingConfidence: 0.5,
+    outputFaceBlendshapes: false, outputFacialTransformationMatrixes: false,
+  });
+  delegate = dlg;
+}
+async function initModel() {
+  if (landmarker) return;
+  fileset = await FilesetResolver.forVisionTasks(WASM);
+  try { await createLandmarker("GPU"); }
+  catch (e) { console.warn("GPU delegate 실패 → CPU", e); await createLandmarker("CPU"); }
+}
+async function switchToCPU() {
+  if (reiniting) return;
+  reiniting = true;
+  try { landmarker?.close(); } catch {}
+  landmarker = null;
+  try { await createLandmarker("CPU"); toast("GPU 오류 → CPU 모드 전환"); }
+  catch (e) { console.error(e); toast("모델 재초기화 실패"); }
+  errCount = 0; reiniting = false;
+}
+
+/* iOS WebKit(Safari/Edge/Chrome iOS 공통)은 일부 제약 조합에서 "Invalid constraint"(TypeError)를 던짐
+   → 제약을 단계적으로 완화하며 재시도. 권한 거부는 즉시 중단 */
+async function openStream() {
+  const tries = [
+    { video: { facingMode: { ideal: facing }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false },
+    { video: { facingMode: { ideal: facing } }, audio: false },
+    { video: { facingMode: facing }, audio: false },
+    { video: true, audio: false },
+  ];
+  let last = null;
+  for (const c of tries) {
+    try { return await navigator.mediaDevices.getUserMedia(c); }
+    catch (e) {
+      console.warn("getUserMedia 실패:", e.name, e.message, JSON.stringify(c));
+      last = e;
+      if (e.name === "NotAllowedError" || e.name === "SecurityError") throw e;
+    }
+  }
+  throw last;
+}
+
+async function startCamera() {
+  if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+  stream = await openStream();
+  video.srcObject = stream;
+  try { await video.play(); } catch (e) { console.warn("video.play 실패", e); }
+  if (!video.videoWidth) await new Promise((r) => { video.onloadedmetadata = () => r(); setTimeout(r, 1500); });
+  const actual = stream.getVideoTracks()[0]?.getSettings?.().facingMode;
+  if (actual === "user" || actual === "environment") facing = actual;
+  video.classList.toggle("mirror", facing === "user");
+  lastVideoTime = -1; resetFilters(); layout();
+}
+
+function errText(e) {
+  switch (e?.name) {
+    case "NotAllowedError": return "카메라 권한이 거부되었습니다.<br>iOS 설정 → 사용 중인 브라우저 → 카메라 '허용' 후 새로고침하세요.";
+    case "NotReadableError": return "카메라를 다른 앱/탭이 사용 중입니다. 다른 탭·앱을 닫고 다시 시도하세요.";
+    case "NotFoundError": return "사용 가능한 카메라를 찾지 못했습니다.";
+    default: return `오류: ${e?.name || ""} ${e?.message || e}<br>Safari에서 열어 다시 시도해 보세요.`;
+  }
+}
+
+$("btnStart").addEventListener("click", async () => {
+  const st = $("status");
+  $("btnStart").disabled = true;
+  try {
+    if (!window.isSecureContext) throw new Error("HTTPS 환경에서만 카메라를 사용할 수 있습니다.");
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error("이 브라우저는 카메라 API를 지원하지 않습니다.");
+    // 사용자 제스처 직후 카메라를 먼저 열어야 iOS에서 권한 팝업이 안정적으로 뜸
+    st.textContent = "카메라 시작 중…";
+    await startCamera();
+    st.textContent = "AI 모델 로딩 중… (최초 1회 수 MB)";
+    await initModel();
+    $("start").style.display = "none";
+    startLoop();
+    toast(model.type === "기본" ? "📐 5/9점 보정을 권장합니다" : `저장된 보정 적용: ${model.type}`, 2400);
+  } catch (e) {
+    console.error(e);
+    st.innerHTML = errText(e);
+    $("btnStart").disabled = false;
+  }
+});
+
+/* ---------- controls ---------- */
+$("btnCalib").addEventListener("click", () => startCalib("1pt"));
+$("btnMenu").addEventListener("click", () => { $("sheet").classList.remove("open"); updateCalInfo(); $("menu").classList.toggle("open"); });
+$("m5").addEventListener("click", () => startCalib("5pt"));
+$("m9").addEventListener("click", () => startCalib("9pt"));
+$("mReset").addEventListener("click", () => { model = defaultModel(); resetFilters(); save(); updateCalInfo(); toast("보정 초기화"); });
+$("mClose").addEventListener("click", () => $("menu").classList.remove("open"));
+$("calibCancel").addEventListener("click", () => cancelCalib("보정 취소"));
+
+$("btnFlip").addEventListener("click", async () => {
+  if (cal) cancelCalib();
+  const prev = facing;
+  facing = facing === "user" ? "environment" : "user";
+  try {
+    await startCamera();
+    startLoop();
+    toast(facing === prev ? "카메라 전환 미지원 (기기/브라우저)" : facing === "user" ? "전면 카메라" : "후면 카메라<br>(응시점·보정 비활성)");
+  } catch (e) {
+    console.error(e); facing = prev; toast("카메라 전환 실패");
+    try { await startCamera(); startLoop(); } catch {}
+  }
+});
+$("btnSet").addEventListener("click", () => { $("menu").classList.remove("open"); $("sheet").classList.toggle("open"); });
+$("btnClose").addEventListener("click", () => $("sheet").classList.remove("open"));
+
+const SLIDERS = [["sGainX","gainX",2], ["sGainY","gainY",2], ["sSmooth","smooth",2], ["sLen","len",1],
+                 ["sFov","fov",0], ["sMmpp","mmpp",3], ["sCam","camOff",1]];
+const CHECKS = [["cMesh","mesh"], ["cHead","head"], ["cPor","por"], ["cTop","top"]];
+function syncControls() {
+  for (const [id, key, dp] of SLIDERS) { $(id).value = settings[key]; $(id + "v").textContent = Number(settings[key]).toFixed(dp); }
+  for (const [id, key] of CHECKS) $(id).checked = settings[key];
+  $("depthCard").style.display = settings.top ? "" : "none";
+  applySmooth();
+}
+for (const [id, key, dp] of SLIDERS) {
+  const el = $(id);
+  el.addEventListener("input", () => {
+    const v = parseFloat(el.value);
+    if (Number.isFinite(v)) settings[key] = clamp(v, parseFloat(el.min), parseFloat(el.max));
+    $(id + "v").textContent = settings[key].toFixed(dp);
+    if (key === "smooth") applySmooth();
+    if (key === "fov") filt.Z.reset();
+    save();
+  });
+}
+for (const [id, key] of CHECKS) $(id).addEventListener("change", (e) => {
+  settings[key] = e.target.checked;
+  if (key === "head") for (const f of filt.head) f.reset();
+  if (key === "top") $("depthCard").style.display = settings.top ? "" : "none";
+  if (key === "por") trail.length = 0;
+  save();
+});
+$("btnDefaults").addEventListener("click", () => { Object.assign(settings, DEF_SETTINGS); syncControls(); save(); toast("설정 기본값"); });
+
+window.addEventListener("resize", () => { layout(); if (cal) cancelCalib("화면 변경으로 보정 취소"); });
+document.addEventListener("visibilitychange", async () => {
+  if (document.hidden) { stopLoop(); if (cal) cancelCalib(); }
+  else if (landmarker && stream) {
+    const live = stream.getVideoTracks().some((t) => t.readyState === "live");
+    try { if (!live) await startCamera(); else await video.play(); } catch {}
+    lastFaceT = -1; resetFilters(); startLoop();
+  }
+});
+
+load();
+syncControls();
+updateCalInfo();
+</script>
+</body>
+</html>
